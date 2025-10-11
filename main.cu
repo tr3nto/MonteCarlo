@@ -1,6 +1,11 @@
 #include <iostream>
 #include "MonteCarloGPU.h"
 
+void AnyKey() {
+    std::cout << "\nPress any key to exit...";
+    std::cin.get();
+}
+
 int main()
 {
     std::cout << "GPU-Accelerated Monte Carlo Stock Price Simulator\n";
@@ -19,5 +24,6 @@ int main()
         std::cout << "Exiting program. Goodbye!\n";
     }
 
+    AnyKey();
     return 0;
 }
