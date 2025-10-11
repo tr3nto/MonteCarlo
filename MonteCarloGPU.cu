@@ -758,20 +758,20 @@ StockData MonteCarloGPU::downloadStockData(const std::string& ticker, int days_b
         // Validate data ordering and current price
         std::cout << "\nData Summary:\n";
         std::cout << "- Total data points: " << stock_data.close_prices.size() << "\n";
-        std::cout << "- OLDEST price (first): $" << std::setprecision(2) << stock_data.close_prices.front() << "\n";
-        std::cout << "- CURRENT price (last): $" << stock_data.close_prices.back() << "\n";
-        std::cout << "- Price range: $" << *std::min_element(stock_data.close_prices.begin(), stock_data.close_prices.end())
+        std::cout << "- OLDEST price (first): $" << std::fixed << std::setprecision(2) << stock_data.close_prices.front() << "\n";
+        std::cout << "- CURRENT price (last): $" << std::fixed << std::setprecision(2) << stock_data.close_prices.back() << "\n";
+        std::cout << "- Price range: $" << std::fixed << std::setprecision(2) << *std::min_element(stock_data.close_prices.begin(), stock_data.close_prices.end())
                   << " - $" << *std::max_element(stock_data.close_prices.begin(), stock_data.close_prices.end()) << "\n";
-        
+
         // Calculate basic statistics
         if (stock_data.close_prices.size() > 1) {
             std::vector<double> returns = calculateReturns(stock_data.close_prices);
             double avg_return = calculateMean(returns);
             double volatility = calculateStdDev(returns);
-            
-            std::cout << "- Average daily return: " << std::setprecision(4) << avg_return * 100 << "%\n";
-            std::cout << "- Daily volatility: " << volatility * 100 << "%\n";
-            std::cout << "- Annualized volatility: " << std::setprecision(2) << volatility * std::sqrt(252) * 100 << "%\n";
+
+            std::cout << "- Average daily return: " << std::fixed << std::setprecision(4) << avg_return * 100 << "%\n";
+            std::cout << "- Daily volatility: " << std::fixed << std::setprecision(4) << volatility * 100 << "%\n";
+            std::cout << "- Annualized volatility: " << std::fixed << std::setprecision(2) << volatility * std::sqrt(252) * 100 << "%\n";
         }
         
         std::cout << "Real stock data loaded successfully.\n";
