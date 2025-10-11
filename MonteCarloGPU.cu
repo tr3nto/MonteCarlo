@@ -253,14 +253,15 @@ void MonteCarloGPU::run() {
     // Load and process data
     std::cout << "\nSTEP 2/4: Loading and processing data\n";
     StockData stock_data = getStockDataOnline(ticker);
-    
+
     if (!stock_data.is_valid) {
-        std::cout << "Failed to retrieve stock data. Using sample data for demonstration.\n";
-        stock_data = generateSampleStockData(ticker);
-        if (!stock_data.is_valid) {
-            std::cout << "Failed to generate sample data. Exiting.\n";
-            return;
-        }
+        std::cout << "\nERROR: Unable to download stock data for " << ticker << ".\n";
+        std::cout << "Please check:\n";
+        std::cout << "  1. Your internet connection is working\n";
+        std::cout << "  2. The ticker symbol '" << ticker << "' is correct\n";
+        std::cout << "  3. curl is installed and accessible from the command line\n\n";
+        std::cout << "Exiting program.\n";
+        return;
     }
     
     // Run simulation
@@ -632,62 +633,15 @@ void MonteCarloGPU::validateCurrentPrice(const std::vector<double>& price_series
     std::cout << "================================\n\n";
 }
 
-StockData MonteCarloGPU::generateSampleStockData(const std::string& ticker) {
-    StockData stock_data;
-    
-    try {
-        std::cout << "Generating sample stock data for " << ticker << "...\n";
-        
-        // Set random seed based on ticker for reproducible results
-        std::hash<std::string> hasher;
-        size_t seed = hasher(ticker);
-        std::mt19937 gen(seed);
-        std::normal_distribution<double> normal_dist(0.0, 1.0);
-        
-        // Parameters for sample data generation
-        int num_days = 500;
-        double initial_price = 100.0;
-        double annual_return = 0.08;  // 8% annual return
-        double annual_volatility = 0.25;  // 25% annual volatility
-        
-        // Convert to daily parameters
-        double daily_return = annual_return / 252.0;
-        double daily_volatility = annual_volatility / std::sqrt(252.0);
-        
-        // Generate price path using geometric Brownian motion
-        stock_data.close_prices.resize(num_days);
-        stock_data.close_prices[0] = initial_price;
-        
-        for (int i = 1; i < num_days; ++i) {
-            double random_return = daily_return + daily_volatility * normal_dist(gen);
-            stock_data.close_prices[i] = stock_data.close_prices[i-1] * (1.0 + random_return);
-        }
-        
-        stock_data.is_valid = true;
-        
-        std::cout << "Generated " << num_days << " days of sample stock data.\n";
-        std::cout << "Sample data range: $" << std::setprecision(2) 
-                  << *std::min_element(stock_data.close_prices.begin(), stock_data.close_prices.end())
-                  << " - $" 
-                  << *std::max_element(stock_data.close_prices.begin(), stock_data.close_prices.end()) << "\n";
-        
-    } catch (const std::exception& e) {
-        std::cout << "Error generating sample data: " << e.what() << "\n";
-    }
-    
-    return stock_data;
-}
-
 StockData MonteCarloGPU::getStockDataOnline(const std::string& ticker) {
     std::cout << "Attempting to download real stock data for " << ticker << "...\n";
-    
+
     StockData stock_data = downloadStockData(ticker);
-    
+
     if (!stock_data.is_valid) {
-        std::cout << "Failed to retrieve real stock data. Using sample data for demonstration.\n";
-        stock_data = generateSampleStockData(ticker);
+        std::cout << "Failed to retrieve real stock data.\n";
     }
-    
+
     return stock_data;
 }
 

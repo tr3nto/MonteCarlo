@@ -88,7 +88,6 @@ private:
     void validateCurrentPrice(const std::vector<double>& price_series, const std::string& ticker);
 
     // Stock data methods
-    StockData generateSampleStockData(const std::string& ticker);
     StockData getStockDataOnline(const std::string& ticker);
     StockData downloadStockData(const std::string& ticker, int days_back = 500);
     StockData downloadStockDataCSV(const std::string& ticker, int days_back = 500);
