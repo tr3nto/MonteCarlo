@@ -297,11 +297,11 @@ void MonteCarloGPU::run() {
     
     // Run detailed analysis
     analyzeProjection(stock_data, results.final_prices, ticker, days);
-    
+
     // Performance summary
     double sims_per_second = num_simulations / total_time;
     double paths_per_second = (num_simulations * days) / total_time;
-    
+
     std::cout << "\n=================================================\n";
     std::cout << "PERFORMANCE SUMMARY\n";
     std::cout << "=================================================\n";
@@ -313,6 +313,13 @@ void MonteCarloGPU::run() {
     std::cout << "Simulations per second: " << std::setprecision(0) << sims_per_second << "\n";
     std::cout << "Path points per second: " << std::setprecision(0) << paths_per_second << "\n";
     std::cout << "=================================================\n";
+
+    // Ask if user wants to export results to CSV
+    std::cout << "\nWould you like to export results to CSV? (y/n): ";
+    std::getline(std::cin, input);
+    if (!input.empty() && (input[0] == 'y' || input[0] == 'Y')) {
+        exportResultsToCSV(ticker, num_simulations, days, last_price, results);
+    }
 }
 
 SimulationResults MonteCarloGPU::runMonteCarloSimulation(const StockData& stock_data,
@@ -1197,17 +1204,89 @@ double MonteCarloGPU::calculateMedian(std::vector<double> data) {
 
 double MonteCarloGPU::calculatePercentile(std::vector<double> data, double percentile) {
     if (data.empty()) return 0.0;
-    
+
     std::sort(data.begin(), data.end());
-    
+
     double index = (percentile / 100.0) * (data.size() - 1);
     size_t lower = static_cast<size_t>(std::floor(index));
     size_t upper = static_cast<size_t>(std::ceil(index));
-    
+
     if (lower == upper) {
         return data[lower];
     } else {
         double weight = index - lower;
         return data[lower] * (1.0 - weight) + data[upper] * weight;
     }
+}
+
+void MonteCarloGPU::exportResultsToCSV(const std::string& ticker,
+                                       int num_simulations,
+                                       int time_horizon,
+                                       double last_price,
+                                       const SimulationResults& results) {
+    // Generate filename with timestamp
+    auto now = std::chrono::system_clock::now();
+    auto time_t_now = std::chrono::system_clock::to_time_t(now);
+    std::tm tm_now;
+
+#ifdef _WIN32
+    localtime_s(&tm_now, &time_t_now);
+#else
+    localtime_r(&time_t_now, &tm_now);
+#endif
+
+    std::ostringstream filename;
+    filename << ticker << "_simulation_"
+             << (tm_now.tm_year + 1900)
+             << std::setfill('0') << std::setw(2) << (tm_now.tm_mon + 1)
+             << std::setfill('0') << std::setw(2) << tm_now.tm_mday << "_"
+             << std::setfill('0') << std::setw(2) << tm_now.tm_hour
+             << std::setfill('0') << std::setw(2) << tm_now.tm_min
+             << std::setfill('0') << std::setw(2) << tm_now.tm_sec
+             << ".csv";
+
+    std::ofstream csv_file(filename.str());
+
+    if (!csv_file.is_open()) {
+        std::cout << "\nError: Could not create CSV file '" << filename.str() << "'\n";
+        return;
+    }
+
+    // Write header with metadata
+    csv_file << "Monte Carlo Simulation Results\n";
+    csv_file << "Ticker," << ticker << "\n";
+    csv_file << "Starting Price," << std::fixed << std::setprecision(2) << last_price << "\n";
+    csv_file << "Number of Simulations," << num_simulations << "\n";
+    csv_file << "Time Horizon (Trading Days)," << time_horizon << "\n";
+    csv_file << "Mean Final Price," << std::fixed << std::setprecision(2) << results.mean_final_price << "\n";
+    csv_file << "Median Final Price," << std::fixed << std::setprecision(2) << results.median_final_price << "\n";
+    csv_file << "Min Final Price," << std::fixed << std::setprecision(2) << results.min_final_price << "\n";
+    csv_file << "Max Final Price," << std::fixed << std::setprecision(2) << results.max_final_price << "\n";
+    csv_file << "\n";
+
+    // Write percentile data
+    csv_file << "Percentile Analysis\n";
+    csv_file << "Percentile,Price,Return (%)\n";
+    std::vector<double> percentiles = {1, 5, 10, 25, 50, 75, 90, 95, 99};
+    for (double p : percentiles) {
+        double percentile_value = calculatePercentile(results.final_prices, p);
+        double percentile_return = (percentile_value / last_price - 1.0) * 100.0;
+        csv_file << std::fixed << std::setprecision(0) << p << ","
+                << std::fixed << std::setprecision(2) << percentile_value << ","
+                << std::fixed << std::setprecision(2) << percentile_return << "\n";
+    }
+    csv_file << "\n";
+
+    // Write all simulation results
+    csv_file << "All Simulation Results\n";
+    csv_file << "Simulation Number,Final Price,Return (%)\n";
+    for (size_t i = 0; i < results.final_prices.size(); ++i) {
+        double return_pct = (results.final_prices[i] / last_price - 1.0) * 100.0;
+        csv_file << (i + 1) << ","
+                << std::fixed << std::setprecision(2) << results.final_prices[i] << ","
+                << std::fixed << std::setprecision(2) << return_pct << "\n";
+    }
+
+    csv_file.close();
+    std::cout << "\nResults exported to: " << filename.str() << "\n";
 }

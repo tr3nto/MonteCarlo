@@ -29,21 +29,41 @@ void displayLogo() {
     std::cout << "\n";
 }
 
+void displayMenu() {
+    std::cout << "\n";
+    std::cout << "==========================================\n";
+    std::cout << "           MAIN MENU\n";
+    std::cout << "==========================================\n";
+    std::cout << "1. Run Monte Carlo Simulation\n";
+    std::cout << "2. Exit Program\n";
+    std::cout << "==========================================\n";
+    std::cout << "Enter your choice (1-2): ";
+}
+
 int main()
 {
     displayLogo();
 
-    std::cout << "Would you like to run the Monte Carlo simulation? (y/n): ";
+    MonteCarloGPU simulator;
+    bool running = true;
 
-    char choice;
-    std::cin >> choice;
-    std::cin.ignore(); // Clear the input buffer
+    while (running) {
+        displayMenu();
 
-    if (choice == 'y' || choice == 'Y') {
-        MonteCarloGPU simulator;
-        simulator.run();
-    } else {
-        std::cout << "Exiting program. Goodbye!\n";
+        std::string choice;
+        std::getline(std::cin, choice);
+
+        if (choice == "1") {
+            simulator.run();
+            std::cout << "\nSimulation complete!\n";
+        }
+        else if (choice == "2") {
+            std::cout << "\nExiting program. Goodbye!\n";
+            running = false;
+        }
+        else {
+            std::cout << "\nInvalid choice. Please enter 1 or 2.\n";
+        }
     }
 
     AnyKey();

@@ -106,6 +106,13 @@ private:
                           const std::vector<double>& final_prices,
                           const std::string& ticker, int days);
 
+    // Export methods
+    void exportResultsToCSV(const std::string& ticker,
+                           int num_simulations,
+                           int time_horizon,
+                           double last_price,
+                           const SimulationResults& results);
+
     // Statistical utility methods
     double calculateMean(const std::vector<double>& data);
     double calculateStdDev(const std::vector<double>& data);

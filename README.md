@@ -45,6 +45,12 @@ This Monte Carlo simulator uses historical stock price data to project potential
 - Probability of price increase/decrease
 - Historical volatility analysis
 
+### User Experience
+- **Interactive Menu System**: Clean welcome screen and main menu interface
+- **CSV Export**: Save simulation results to timestamped CSV files for further analysis
+- **Continuous Operation**: Run multiple simulations without restarting the program
+- **User-Friendly Navigation**: Easy-to-use menu-driven interface
+
 ## Requirements
 
 ### Minimum Requirements
@@ -89,21 +95,40 @@ make
 ./monte_carlo
 ```
 
+### Main Menu System
+The program now features an interactive menu system that allows you to:
+- Run multiple simulations without restarting the program
+- Navigate easily between simulations
+- Export results to CSV after each simulation
+
+**Main Menu Options:**
+1. **Run Monte Carlo Simulation**: Start a new simulation
+2. **Exit Program**: Close the application
+
 ### Interactive Prompts
-1. **Run Simulation?** (y/n): Confirm you want to run
-2. **Number of Simulations**: Enter number of paths to simulate (default: 10,000)
+When you select "Run Monte Carlo Simulation", you'll be prompted for:
+
+1. **Number of Simulations**: Enter number of paths to simulate (default: 10,000)
    - More simulations = more accurate statistics but longer runtime
    - Recommended: 10,000 - 100,000 for most use cases
-3. **Time Horizon**: Enter number of trading days to forecast (default: 252 = 1 year)
+2. **Time Horizon**: Enter number of trading days to forecast (default: 252 = 1 year)
    - 5 days ≈ 1 week
    - 21 days ≈ 1 month
    - 63 days ≈ 3 months
    - 252 days ≈ 1 year
-4. **Stock Ticker**: Enter stock symbol (e.g., AAPL, MSFT, TSLA, GOOGL)
+3. **Stock Ticker**: Enter stock symbol (e.g., AAPL, MSFT, TSLA, GOOGL)
+4. **Export to CSV**: After simulation completes, option to save results
 
 ### Example Session
 ```
-Would you like to run the Monte Carlo simulation? (y/n): y
+==========================================
+           MAIN MENU
+==========================================
+1. Run Monte Carlo Simulation
+2. Exit Program
+==========================================
+Enter your choice (1-2): 1
+
 Number of simulations to run (default 10000): 50000
 Number of trading days to simulate (default 252 - 1 year): 126
 
@@ -120,6 +145,13 @@ Running 50000 Monte Carlo simulations for 126 trading days...
 
 STEP 4/4: Analyzing projection results
 ...
+
+Would you like to export results to CSV? (y/n): y
+Results exported to: AAPL_simulation_20250113_143025.csv
+
+Simulation complete!
+
+[Returns to Main Menu]
 ```
 
 ## Program Flow
@@ -370,6 +402,31 @@ Downside risk metrics:
 - **Simulations per second**: Throughput metric
 - **Path points per second**: num_simulations × time_horizon / time
   - Useful for comparing performance across different configurations
+
+### CSV Export Format
+When you choose to export results to CSV, the file includes:
+
+**Metadata Section:**
+- Ticker symbol
+- Starting price
+- Number of simulations
+- Time horizon (trading days)
+- Summary statistics (mean, median, min, max)
+
+**Percentile Analysis:**
+- 1st, 5th, 10th, 25th, 50th, 75th, 90th, 95th, 99th percentiles
+- Corresponding prices and return percentages
+
+**All Simulation Results:**
+- Individual simulation number
+- Final price for each simulation
+- Return percentage for each simulation
+
+**File Naming:**
+- Format: `TICKER_simulation_YYYYMMDD_HHMMSS.csv`
+- Example: `AAPL_simulation_20250113_143025.csv`
+
+This format allows for easy import into Excel, Python (pandas), R, or other data analysis tools.
 
 ## Limitations
 
