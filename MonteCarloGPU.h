@@ -83,7 +83,8 @@ private:
                                      double sigma,
                                      HestonParams& heston_params,
                                      JumpParams& jump_params,
-                                     MarketParams& market_params);
+                                     MarketParams& market_params,
+                                     const std::vector<double>& market_returns = std::vector<double>());
 
     void validateCurrentPrice(const std::vector<double>& price_series, const std::string& ticker);
 
@@ -93,6 +94,9 @@ private:
     StockData downloadStockDataCSV(const std::string& ticker, int days_back = 500);
     StockData parseCSVData(const std::string& filename);
     StockData parseYahooChartJson(const std::string& json_content);
+
+    // Market index data methods
+    StockData downloadMarketIndexData(int days_back = 500);
 
     bool downloadWithCurl(const std::string& url, const std::string& output_file);
     std::string readFileContent(const std::string& filename);

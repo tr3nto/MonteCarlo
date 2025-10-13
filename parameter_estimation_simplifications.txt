@@ -1,0 +1,59 @@
+Of course. The parameter estimation is simplified in that it uses clever **heuristics and proxies** rather than a formal, statistically rigorous joint-estimation process.
+
+A rigorous approach would involve complex econometrics to fit all the model parameters simultaneously. The current code, for the sake of speed, robustness, and simplicity, estimates each parameter or group of parameters separately using logical shortcuts.
+
+Let's break down exactly where these simplifications occur in the `calibrateEnhancedParameters` function:
+
+### 1. Heston Parameters (Stochastic Volatility)
+
+The Heston model has four key parameters: `kappa`, `theta`, `xi`, and `rho`.
+
+*   **`theta` (Long-term variance):**
+    *   **Simplified Method:** The code sets `theta = sigma * sigma`, where `sigma` is the stock's total historical daily volatility. It assumes the long-term average level of variance is simply the overall historical variance.
+    *   **Rigorous Method:** `theta` would be a free parameter in a Maximum Likelihood Estimation (MLE) or Generalized Method of Moments (GMM) routine. The data itself would determine the long-term variance level the process reverts to, which might be different from the simple historical average.
+
+*   **`xi` (Volatility of volatility):**
+    *   **Simplified Method:** This is the cleverest heuristic. The code creates a proxy for daily volatility (by calculating a rolling 21-day standard deviation of returns) and then calculates the standard deviation *of that volatility series*. It's a logical proxy for "vol-of-vol."
+    *   **Rigorous Method:** `xi` would be another free parameter estimated jointly with the others in an MLE/GMM framework. The proxy method is good, but it's not guaranteed to be the true value that best fits the data.
+
+*   **`kappa` (Mean-reversion speed) and `rho` (Correlation):**
+    *   **Simplified Method:** These are **hardcoded** with typical, reasonable values (`kappa = 2.0`, `rho = -0.5`).
+    *   **Rigorous Method:** These are arguably the most important parameters to estimate from the data. `kappa` determines how quickly volatility shocks disappear, and `rho` captures the critical leverage effect. A rigorous approach would involve estimating these from the time-series properties of the stock's returns and volatility. Hardcoding them is the biggest simplification for the Heston model.
+
+### 2. Jump-Diffusion Parameters (Merton Model)
+
+*   **Jump Identification:**
+    *   **Simplified Method:** A "jump" is defined as any daily return whose absolute value is greater than 3 times the historical standard deviation (`3.0 * sigma`).
+    *   **Rigorous Method:** This is a common and accepted heuristic, but more advanced methods exist. Formal statistical tests (like the BNS jump test) can be used to more reliably distinguish between jumps and just large diffusive movements.
+
+*   **`intensity` (Jump frequency):**
+    *   **Simplified Method:** The code counts the number of "jumps" (as defined above) and divides by the number of days to get a frequency.
+    *   **Rigorous Method:** The intensity would be another parameter in a joint MLE estimation. The heuristic is highly dependent on the arbitrary "3 sigma" threshold. Changing it from 3 to 2.5 or 4 would change the estimated intensity.
+
+### 3. Market Parameters
+
+*   **`beta` (Market Correlation):**
+    *   **Simplified Method:** This is **hardcoded** to `beta = 1.0`. This assumes the stock has the same systematic risk as the overall market, which is almost never true (e.g., tech stocks often have a beta > 1, utility stocks < 1).
+    *   **Rigorous Method:** This requires an external data source (e.g., S&P 500 index returns). You would perform a linear regression of the stock's returns against the market index's returns. The slope of that regression line is the beta.
+
+*   **`idiosync_vol` (Idiosyncratic Volatility):**
+    *   **Simplified Method:** This is derived algebraically from the total volatility (`sigma`) and an assumed market correlation of `0.7`.
+    *   **Rigorous Method:** After running the beta regression, the standard deviation of the regression's "residuals" (the part of the stock's movement not explained by the market) would be the idiosyncratic volatility.
+
+### Summary Table
+
+| Parameter | Simplified Method in the Code | Rigorous Method |
+| :--- | :--- | :--- |
+| **`theta`** (Long-term var) | Assumed to be the total historical variance. | Estimated via MLE/GMM. |
+| **`xi`** (Vol-of-vol) | Calculated as the standard deviation of a rolling volatility proxy. | Estimated via MLE/GMM. |
+| **`kappa`** (Reversion speed) | **Hardcoded** to `2.0`. | Estimated from data via MLE/GMM. |
+| **`rho`** (Correlation) | **Hardcoded** to `-0.5`. | Estimated from data (correlation of returns and volatility changes). |
+| **Jump Identification** | Heuristic: any return > 3 standard deviations. | Formal statistical jump tests. |
+| **`beta`** (Market risk) | **Hardcoded** to `1.0`. | Calculated via regression against a market index. |
+
+**Why the simplified approach is smart for this program:**
+*   **No External Dependencies:** It doesn't need to download a separate market index to calculate beta.
+*   **Speed:** It's extremely fast. A full MLE optimization can be slow and computationally intensive.
+*   **Robustness:** Numerical optimization routines for MLE can sometimes fail to converge or give unstable results. This heuristic approach always produces a plausible set of parameters.
+
+In short, the code trades formal econometric rigor for speed, simplicity, and robustness, which is a perfectly valid and often desirable engineering trade-off for this type of application.

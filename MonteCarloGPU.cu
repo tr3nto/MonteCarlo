@@ -1,4 +1,5 @@
 #include "MonteCarloGPU.h"
+#include "StatisticalUtils.h"
 #include <iostream>
 #include <algorithm>
 #include <numeric>
@@ -350,16 +351,37 @@ SimulationResults MonteCarloGPU::runSimulationParallel(const StockData& stock_da
     
     // Calculate daily returns
     std::vector<double> daily_returns = calculateReturns(stock_data.close_prices);
-    
+
     // Calculate mean and standard deviation of daily returns
     double mu = calculateMean(daily_returns);
     double sigma = calculateStdDev(daily_returns);
-    
+
+    // Try to download market index data for better beta estimation
+    std::cout << "\nAttempting to download market index data for improved parameter estimation...\n";
+    StockData market_data = downloadMarketIndexData(500);
+    std::vector<double> market_returns;
+
+    if (market_data.is_valid && market_data.close_prices.size() > 30) {
+        market_returns = calculateReturns(market_data.close_prices);
+
+        // Align market returns with stock returns (use overlapping period)
+        size_t min_size = std::min(market_returns.size(), daily_returns.size());
+        if (market_returns.size() > daily_returns.size()) {
+            market_returns = std::vector<double>(market_returns.end() - min_size, market_returns.end());
+        } else if (daily_returns.size() > market_returns.size()) {
+            daily_returns = std::vector<double>(daily_returns.end() - min_size, daily_returns.end());
+        }
+
+        std::cout << "Market data loaded successfully. Using " << min_size << " overlapping trading days for regression.\n";
+    } else {
+        std::cout << "Market data not available. Will use heuristic beta estimation.\n";
+    }
+
     // Calculate enhanced model parameters from historical data
     HestonParams heston_params;
     JumpParams jump_params;
     MarketParams market_params;
-    calibrateEnhancedParameters(daily_returns, sigma, heston_params, jump_params, market_params);
+    calibrateEnhancedParameters(daily_returns, sigma, heston_params, jump_params, market_params, market_returns);
     
     std::cout << "Historical parameters calculated:\n";
     std::cout << "- Mean daily return: " << std::setprecision(4) << mu * 100 << "%\n";
@@ -463,11 +485,32 @@ SimulationResults MonteCarloGPU::runSimulationGPU(const StockData& stock_data,
     std::vector<double> daily_returns = calculateReturns(stock_data.close_prices);
     double mu = calculateMean(daily_returns);
     double sigma = calculateStdDev(daily_returns);
-    
+
+    // Try to download market index data for better beta estimation
+    std::cout << "\nAttempting to download market index data for improved parameter estimation...\n";
+    StockData market_data = downloadMarketIndexData(500);
+    std::vector<double> market_returns;
+
+    if (market_data.is_valid && market_data.close_prices.size() > 30) {
+        market_returns = calculateReturns(market_data.close_prices);
+
+        // Align market returns with stock returns (use overlapping period)
+        size_t min_size = std::min(market_returns.size(), daily_returns.size());
+        if (market_returns.size() > daily_returns.size()) {
+            market_returns = std::vector<double>(market_returns.end() - min_size, market_returns.end());
+        } else if (daily_returns.size() > market_returns.size()) {
+            daily_returns = std::vector<double>(daily_returns.end() - min_size, daily_returns.end());
+        }
+
+        std::cout << "Market data loaded successfully. Using " << min_size << " overlapping trading days for regression.\n";
+    } else {
+        std::cout << "Market data not available. Will use heuristic beta estimation.\n";
+    }
+
     HestonParams heston_params;
     JumpParams jump_params;
     MarketParams market_params;
-    calibrateEnhancedParameters(daily_returns, sigma, heston_params, jump_params, market_params);
+    calibrateEnhancedParameters(daily_returns, sigma, heston_params, jump_params, market_params, market_returns);
     
     // Allocate GPU memory
     double* d_final_prices;
@@ -543,66 +586,129 @@ void MonteCarloGPU::calibrateEnhancedParameters(const std::vector<double>& daily
                                                double sigma,
                                                HestonParams& heston_params,
                                                JumpParams& jump_params,
-                                               MarketParams& market_params) {
+                                               MarketParams& market_params,
+                                               const std::vector<double>& market_returns) {
+    std::cout << "\n=== PARAMETER ESTIMATION ===\n";
+
     // Calculate realized volatility series (using rolling window)
     int window_size = std::min(21, static_cast<int>(daily_returns.size()) / 2);
-    std::vector<double> realized_vol;
-    
-    for (size_t i = window_size; i <= daily_returns.size(); ++i) {
-        std::vector<double> window(daily_returns.begin() + i - window_size, daily_returns.begin() + i);
-        realized_vol.push_back(calculateStdDev(window));
-    }
-    
+    std::vector<double> realized_vol = StatisticalUtils::rollingStdDev(daily_returns, window_size);
+
     double vol_of_vol = realized_vol.empty() ? 0.2 : calculateStdDev(realized_vol);
-    
+
     // HESTON PARAMETERS
-    heston_params.kappa = 2.0;
+    std::cout << "\n--- Heston Model Parameters ---\n";
+
+    // Estimate kappa from autocorrelation
+    if (realized_vol.size() >= 30) {
+        heston_params.kappa = StatisticalUtils::estimateKappaFromACF(realized_vol, 252.0);
+        std::cout << "Kappa (mean reversion speed): " << std::fixed << std::setprecision(3)
+                  << heston_params.kappa << " [ACF-based estimation]\n";
+    } else {
+        heston_params.kappa = 2.0;
+        std::cout << "Kappa (mean reversion speed): " << std::fixed << std::setprecision(3)
+                  << heston_params.kappa << " [default - insufficient data]\n";
+    }
+
     heston_params.theta = sigma * sigma;
+    std::cout << "Theta (long-term variance): " << std::fixed << std::setprecision(6)
+              << heston_params.theta << " [historical variance]\n";
+
     heston_params.xi = std::min(std::max(vol_of_vol * 2.0, 0.1), 0.5);
-    heston_params.rho = -0.5; // Default negative correlation (leverage effect)
-    
+    std::cout << "Xi (vol-of-vol): " << std::fixed << std::setprecision(3)
+              << heston_params.xi << " [rolling volatility proxy]\n";
+
+    // Estimate rho from return-volatility correlation
+    if (realized_vol.size() >= 30 && realized_vol.size() == daily_returns.size() - window_size + 1) {
+        // Align returns with realized vol (skip first window_size-1 returns)
+        std::vector<double> aligned_returns(daily_returns.begin() + window_size - 1, daily_returns.end());
+        heston_params.rho = StatisticalUtils::estimateRhoFromData(aligned_returns, realized_vol);
+        std::cout << "Rho (leverage effect): " << std::fixed << std::setprecision(3)
+                  << heston_params.rho << " [return-volatility correlation]\n";
+    } else {
+        heston_params.rho = -0.5;
+        std::cout << "Rho (leverage effect): " << std::fixed << std::setprecision(3)
+                  << heston_params.rho << " [default]\n";
+    }
+
     // Ensure Feller condition
     if (2.0 * heston_params.kappa * heston_params.theta <= heston_params.xi * heston_params.xi) {
         heston_params.xi = std::sqrt(2.0 * heston_params.kappa * heston_params.theta * 0.9);
+        std::cout << "Xi adjusted to satisfy Feller condition: " << std::fixed << std::setprecision(3)
+                  << heston_params.xi << "\n";
     }
-    
+
     // JUMP DIFFUSION PARAMETERS
+    std::cout << "\n--- Jump-Diffusion Parameters ---\n";
     double jump_threshold = 3.0 * sigma;
     int large_moves = 0;
     std::vector<double> jump_returns;
-    
+
     for (double ret : daily_returns) {
         if (std::abs(ret) > jump_threshold) {
             large_moves++;
             jump_returns.push_back(ret);
         }
     }
-    
+
     jump_params.intensity = std::min(std::max(static_cast<double>(large_moves) / daily_returns.size() * 252.0, 1.0), 20.0);
-    
-    if (jump_returns.size() > 5) {
+    std::cout << "Jump intensity (annual): " << std::fixed << std::setprecision(2)
+              << jump_params.intensity << " [" << large_moves << " jumps detected]\n";
+
+    if (jump_returns.size() >= 5) {
         jump_params.mean = calculateMean(jump_returns);
         jump_params.std = calculateStdDev(jump_returns);
+        std::cout << "Jump mean: " << std::fixed << std::setprecision(4) << jump_params.mean
+                  << " [estimated from " << jump_returns.size() << " jumps]\n";
+        std::cout << "Jump std dev: " << std::fixed << std::setprecision(4) << jump_params.std << "\n";
     } else {
         jump_params.mean = -0.02;
         jump_params.std = 0.03;
+        std::cout << "Jump parameters: default values (insufficient jumps - need at least 5, found "
+                  << jump_returns.size() << ")\n";
     }
-    
+
     // MARKET CORRELATION PARAMETERS
-    market_params.beta = 1.0;
-    double market_correlation = 0.7;
-    market_params.idiosync_vol = sigma * std::sqrt(1.0 - market_correlation * market_correlation);
-    
-    // Adjust beta to ensure total volatility matches
-    double market_vol_contribution = market_params.beta * sigma * std::sqrt(market_correlation);
-    double total_vol_check = std::sqrt(market_vol_contribution * market_vol_contribution + 
-                                     market_params.idiosync_vol * market_params.idiosync_vol);
-    
-    if (total_vol_check > 0) {
-        double scale_factor = sigma / total_vol_check;
-        market_params.beta *= scale_factor;
-        market_params.idiosync_vol *= scale_factor;
+    std::cout << "\n--- Market Beta Estimation ---\n";
+
+    // Try to estimate beta from market data if available
+    if (!market_returns.empty() && market_returns.size() == daily_returns.size()) {
+        std::cout << "Performing linear regression with market returns...\n";
+
+        StatisticalUtils::RegressionResult regression =
+            StatisticalUtils::linearRegression(market_returns, daily_returns);
+
+        if (regression.is_valid) {
+            market_params.beta = regression.beta;
+            market_params.idiosync_vol = regression.residual_std;
+
+            std::cout << "Beta (market exposure): " << std::fixed << std::setprecision(3)
+                      << market_params.beta << " [regression-based]\n";
+            std::cout << "R-squared: " << std::fixed << std::setprecision(3)
+                      << regression.r_squared << "\n";
+            std::cout << "Idiosyncratic volatility: " << std::fixed << std::setprecision(4)
+                      << market_params.idiosync_vol << " [residual std]\n";
+            std::cout << "Alpha (intercept): " << std::fixed << std::setprecision(6)
+                      << regression.alpha << "\n";
+        } else {
+            std::cout << "Regression failed, using defaults.\n";
+            market_params.beta = 1.0;
+            double market_correlation = 0.7;
+            market_params.idiosync_vol = sigma * std::sqrt(1.0 - market_correlation * market_correlation);
+        }
+    } else {
+        std::cout << "Market data unavailable, using heuristic estimation.\n";
+        market_params.beta = 1.0;
+        double market_correlation = 0.7;
+        market_params.idiosync_vol = sigma * std::sqrt(1.0 - market_correlation * market_correlation);
+
+        std::cout << "Beta (market exposure): " << std::fixed << std::setprecision(3)
+                  << market_params.beta << " [default]\n";
+        std::cout << "Idiosyncratic volatility: " << std::fixed << std::setprecision(4)
+                  << market_params.idiosync_vol << " [heuristic]\n";
     }
+
+    std::cout << "============================\n";
 }
 
 void MonteCarloGPU::validateCurrentPrice(const std::vector<double>& price_series, const std::string& ticker) {
@@ -825,6 +931,25 @@ StockData MonteCarloGPU::parseYahooChartJson(const std::string& json_content) {
     }
     
     return stock_data;
+}
+
+StockData MonteCarloGPU::downloadMarketIndexData(int days_back) {
+    // Try multiple market index tickers in order of preference
+    std::vector<std::string> index_tickers = {"ES=F", "^GSPC", "SPY"};
+
+    for (const auto& index_ticker : index_tickers) {
+        std::cout << "Attempting to download market index data using ticker: " << index_ticker << "...\n";
+        StockData market_data = downloadStockData(index_ticker, days_back);
+
+        if (market_data.is_valid && market_data.close_prices.size() >= 30) {
+            std::cout << "Successfully downloaded market index data using " << index_ticker << "\n";
+            return market_data;
+        }
+    }
+
+    // If all fail, return invalid data
+    std::cout << "Failed to download market index data from all attempted tickers.\n";
+    return StockData();
 }
 
 StockData MonteCarloGPU::downloadStockDataCSV(const std::string& ticker, int days_back) {
